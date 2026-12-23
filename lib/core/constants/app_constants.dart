@@ -82,7 +82,15 @@ abstract final class AppConstants {
   static const double usmCampusCenterLng = 100.3030;
   static const double defaultMapZoom = 15.5;
 
-  /// OpenStreetMap tile URL template (no API key required, SRD Table 16).
+  /// OpenFreeMap vector style URLs (free, no API key required).
+  /// `liberty` has soft pastel parks/lakes; `positron` is ultra-minimal gray.
+  static const String openFreeMapLibertyStyleUrl =
+      'https://tiles.openfreemap.org/styles/liberty';
+  static const String openFreeMapPositronStyleUrl =
+      'https://tiles.openfreemap.org/styles/positron';
+
+  /// Fallback OpenStreetMap raster tile URL template (no API key required,
+  /// SRD Table 16). Used only if loading the vector style fails.
   static const String osmTileUrlTemplate =
       'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
@@ -104,5 +112,13 @@ abstract final class AppConfig {
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
     defaultValue: 'http://10.0.2.2:8000',
+  );
+
+  /// MapLibre style JSON URL used by `flutter_map_vector_tiles`.
+  /// Defaults to OpenFreeMap Liberty. Override with e.g.
+  /// `--dart-define=MAP_STYLE_URL=https://tiles.openfreemap.org/styles/positron`.
+  static const String mapStyleUrl = String.fromEnvironment(
+    'MAP_STYLE_URL',
+    defaultValue: AppConstants.openFreeMapLibertyStyleUrl,
   );
 }
