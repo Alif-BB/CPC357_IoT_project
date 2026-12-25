@@ -1,0 +1,460 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>USM Bus Map, DB & Virtual Bus Editor</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+    body { margin: 0; display: flex; height: 100vh; overflow: hidden; }
+    #sidebar { width: 370px; background: #1e1e2e; color: #cdd6f4; display: flex; flex-direction: column; border-right: 1px solid #313244; }
+    #sidebar header { padding: 14px 16px; background: #181825; border-bottom: 1px solid #313244; }
+    #sidebar h2 { margin: 0 0 8px; font-size: 16px; color: #cba6f7; }
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .tab { padding: 5px 10px; border: none; border-radius: 6px; background: #313244; color: #cdd6f4; cursor: pointer; font-weight: 600; font-size: 12px; }
+    .tab.active { background: #cba6f7; color: #11111b; }
+    .tab.stops-tab.active { background: #94e2d5; color: #11111b; }
+    .tab.buses-tab.active { background: #f9e2af; color: #11111b; }
+    #list { flex: 1; overflow-y: auto; padding: 10px; }
+    .item { padding: 9px 10px; margin-bottom: 6px; border-radius: 6px; background: #262637; cursor: pointer; font-size: 13px; border: 2px solid transparent; }
+    .item:hover { background: #313244; }
+    .item.active { border-color: #f38ba8; background: #313244; }
+    .item.active-stop { border-color: #94e2d5; background: #313244; }
+    .bus-card { padding: 10px; margin-bottom: 8px; border-radius: 8px; background: #262637; border: 1px solid #313244; font-size: 12px; }
+    .bus-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+    .badge { padding: 2px 7px; border-radius: 99px; font-size: 11px; font-weight: 700; }
+    .badge.run { background: #a6e3a1; color: #11111b; }
+    .badge.stop { background: #45475a; color: #cdd6f4; }
+    .meta { font-size: 11px; color: #a6adc8; margin-top: 3px; }
+    #controls { padding: 12px 14px; background: #181825; border-top: 1px solid #313244; font-size: 12px; }
+    .btn-row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+    button.action { padding: 6px 10px; border: none; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 12px; }
+    .save { background: #a6e3a1; color: #11111b; }
+    .warn { background: #fab387; color: #11111b; }
+    .danger { background: #f38ba8; color: #11111b; }
+    .sec { background: #45475a; color: #cdd6f4; }
+    .toggle-row { display: flex; align-items: center; gap: 6px; margin-top: 6px; cursor: pointer; color: #f9e2af; }
+    #stop-form { display: none; padding: 10px; background: #262637; border-radius: 6px; }
+    #stop-form label.field { display: block; font-size: 11px; color: #a6adc8; margin-top: 6px; }
+    #stop-form input[type="text"], #stop-form input[type="number"] {
+      width: 100%; margin-top: 2px; padding: 6px; border-radius: 4px;
+      border: 1px solid #45475a; background: #11111b; color: #fff; font-size: 12px;
+    }
+    #map { flex: 1; }
+    #toast { position: fixed; bottom: 18px; right: 18px; background: #a6e3a1; color: #11111b; padding: 10px 16px; border-radius: 8px; font-weight: 600; display: none; z-index: 9999; }
+    .wp-dot { background: #f38ba8; border: 2px solid #fff; border-radius: 50%; }
+    .vbus-pin {
+      background: #7c3aed; color: #fff; border: 2px solid #fff; border-radius: 12px;
+      font-weight: 700; font-size: 11px; padding: 2px 6px; white-space: nowrap;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.45); text-align: center;
+    }
+    .vbus-pin.paused { background: #585b70; opacity: 0.8; }
+  </style>
+</head>
+<body>
+  <div id="sidebar">
+    <header>
+      <h2>USM Bus Map &amp; DB Editor</h2>
+      <div class="tabs" id="route-tabs"></div>
+    </header>
+    <div id="list"></div>
+    <div id="controls">
+      <div id="stop-form">
+        <strong id="stop-title" style="color:#94e2d5;">Edit Stop</strong>
+        <label class="field">Stop Name</label>
+        <input type="text" id="s-name" />
+        <div style="display:flex;gap:6px;">
+          <div style="flex:1;"><label class="field">Latitude</label><input type="text" id="s-lat" oninput="previewStopFromInputs()" /></div>
+          <div style="flex:1;"><label class="field">Longitude</label><input type="text" id="s-lng" oninput="previewStopFromInputs()" /></div>
+        </div>
+        <label class="field">Geofence Radius (m)</label>
+        <input type="number" id="s-rad" min="5" max="100" value="25" oninput="previewStopFromInputs()" />
+        <label class="toggle-row">
+          <input type="checkbox" id="snap-segments" checked />
+          <span id="snap-label">Snap connected route segments</span>
+        </label>
+        <div class="btn-row">
+          <button class="action save" onclick="saveStop()">Save Stop</button>
+          <button class="action sec" onclick="loadData()">Cancel</button>
+        </div>
+      </div>
+
+      <div id="seg-panel">
+        <div id="seg-help">Click a segment to edit its path, or click/drag any blue stop pin.<br/><b>Map click:</b> insert point &bull; <b>Drag:</b> move &bull; <b>Right-click dot:</b> delete.</div>
+        <div id="seg-actions" style="display:none;">
+          <label class="toggle-row">
+            <input type="checkbox" id="apply-shared" checked />
+            <span id="shared-label">Apply to all routes sharing these 2 stops</span>
+          </label>
+          <div class="btn-row">
+            <button class="action save" onclick="saveSegment()">Save Segment</button>
+            <button class="action warn" onclick="resetToStraight()">Reset to 2 Points</button>
+            <button class="action sec" onclick="loadData()">Discard</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="bus-panel" style="display:none;">
+        <div id="mqtt-status" class="meta" style="margin-bottom:6px;">MQTT: checking...</div>
+        <div class="btn-row">
+          <button class="action warn" onclick="initVirtualBuses()">+ Create 1 Bus / Route</button>
+          <button class="action save" onclick="simAction('start-all')">Start All</button>
+          <button class="action danger" onclick="simAction('stop-all')">Stop All</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div id="map"></div>
+  <div id="toast"></div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const map = L.map('map').setView([5.356, 100.300], 16);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19 }).addTo(map);
+
+    let DB = { routes: [], stops: [], segments: [] };
+    let SIM = { mqtt_connected: false, buses: [] };
+    let stopMap = {}, stopMarkers = {}, vbusMarkers = {};
+    let mode = 'route'; // 'route' | 'stops' | 'buses'
+    let currentRouteId = null, activeSeg = null, editPoints = [], activeStop = null;
+
+    const routeLayer = L.layerGroup().addTo(map);
+    const editLayer = L.layerGroup().addTo(map);
+    const stopLayer = L.layerGroup().addTo(map);
+    const geofenceLayer = L.layerGroup().addTo(map);
+    const vbusLayer = L.layerGroup().addTo(map);
+
+    function toast(msg, color = '#a6e3a1') {
+      const t = document.getElementById('toast');
+      t.textContent = msg; t.style.background = color; t.style.display = 'block';
+      setTimeout(() => t.style.display = 'none', 2800);
+    }
+
+    async function loadData() {
+      const res = await fetch('/api/data');
+      DB = await res.json();
+      stopMap = Object.fromEntries(DB.stops.map(s => [s.stop_id, s]));
+      if (!currentRouteId && DB.routes.length) currentRouteId = DB.routes[0].route_id;
+      activeSeg = null; editPoints = []; activeStop = null;
+      geofenceLayer.clearLayers();
+      syncPanels();
+      renderTabs(); renderStops(); renderView();
+      await pollSim();
+    }
+
+    function syncPanels() {
+      document.getElementById('stop-form').style.display = activeStop ? 'block' : 'none';
+      document.getElementById('seg-panel').style.display = (!activeStop && mode !== 'buses') ? 'block' : 'none';
+      document.getElementById('seg-actions').style.display = activeSeg ? 'block' : 'none';
+      document.getElementById('bus-panel').style.display = (mode === 'buses' && !activeStop) ? 'block' : 'none';
+    }
+
+    function renderTabs() {
+      const el = document.getElementById('route-tabs');
+      const routeBtns = DB.routes.map(r =>
+        `<button class="tab ${mode === 'route' && r.route_id === currentRouteId ? 'active' : ''}" onclick="selectRoute(${r.route_id})">Route ${r.route_code}</button>`
+      ).join('');
+      const stopsBtn = `<button class="tab stops-tab ${mode === 'stops' ? 'active' : ''}" onclick="setMode('stops')">Stops (${DB.stops.length})</button>`;
+      const busesBtn = `<button class="tab buses-tab ${mode === 'buses' ? 'active' : ''}" onclick="setMode('buses')">Buses (${SIM.buses.length})</button>`;
+      el.innerHTML = routeBtns + stopsBtn + busesBtn;
+    }
+
+    function selectRoute(id) {
+      mode = 'route'; currentRouteId = id;
+      activeSeg = null; editPoints = []; activeStop = null;
+      geofenceLayer.clearLayers(); editLayer.clearLayers();
+      syncPanels(); renderTabs(); renderView();
+    }
+
+    function setMode(m) {
+      mode = m; activeSeg = null; editPoints = []; activeStop = null;
+      geofenceLayer.clearLayers(); editLayer.clearLayers();
+      syncPanels(); renderTabs(); renderView();
+    }
+
+    function renderStops() {
+      stopLayer.clearLayers(); stopMarkers = {};
+      DB.stops.forEach(s => {
+        const m = L.marker([s.latitude, s.longitude], { draggable: true }).addTo(stopLayer);
+        m.bindTooltip(`${s.stop_id}: ${s.stop_name}`, { direction: 'top' });
+        m.on('click', () => openStopForm(s, false));
+        m.on('drag', e => {
+          const p = e.target.getLatLng();
+          if (activeStop && activeStop.stop_id === s.stop_id) {
+            document.getElementById('s-lat').value = p.lat.toFixed(6);
+            document.getElementById('s-lng').value = p.lng.toFixed(6);
+            drawGeofence(p.lat, p.lng, parseInt(document.getElementById('s-rad').value) || 25);
+          }
+        });
+        m.on('dragend', e => {
+          const p = e.target.getLatLng();
+          openStopForm(s, false);
+          document.getElementById('s-lat').value = p.lat.toFixed(6);
+          document.getElementById('s-lng').value = p.lng.toFixed(6);
+          drawGeofence(p.lat, p.lng, parseInt(document.getElementById('s-rad').value) || 25);
+        });
+        stopMarkers[s.stop_id] = m;
+      });
+    }
+
+    function drawGeofence(lat, lng, radiusM) {
+      geofenceLayer.clearLayers();
+      if (isNaN(lat) || isNaN(lng)) return;
+      L.circle([lat, lng], { radius: radiusM, color: '#94e2d5', fillColor: '#94e2d5', fillOpacity: 0.2, weight: 2 }).addTo(geofenceLayer);
+    }
+
+    function openStopForm(s, zoomTo = true) {
+      activeStop = s; activeSeg = null; editPoints = []; editLayer.clearLayers();
+      syncPanels();
+      document.getElementById('stop-title').textContent = `Stop #${s.stop_id} (drag pin to move)`;
+      document.getElementById('s-name').value = s.stop_name;
+      document.getElementById('s-lat').value = s.latitude;
+      document.getElementById('s-lng').value = s.longitude;
+      document.getElementById('s-rad').value = s.geofence_radius_m || 25;
+      const connCount = DB.segments.filter(seg => seg.from_stop_id === s.stop_id || seg.to_stop_id === s.stop_id).length;
+      document.getElementById('snap-label').textContent = `Snap ${connCount} connected segment(s) to new position`;
+      drawGeofence(s.latitude, s.longitude, s.geofence_radius_m || 25);
+      if (zoomTo) map.setView([s.latitude, s.longitude], 18);
+      if (mode === 'stops') renderStopsList();
+    }
+
+    function previewStopFromInputs() {
+      if (!activeStop) return;
+      const lat = parseFloat(document.getElementById('s-lat').value);
+      const lng = parseFloat(document.getElementById('s-lng').value);
+      const rad = parseInt(document.getElementById('s-rad').value) || 25;
+      if (!isNaN(lat) && !isNaN(lng)) {
+        stopMarkers[activeStop.stop_id]?.setLatLng([lat, lng]);
+        drawGeofence(lat, lng, rad);
+      }
+    }
+
+    async function saveStop() {
+      if (!activeStop) return;
+      const body = {
+        stop_name: document.getElementById('s-name').value.trim(),
+        latitude: parseFloat(document.getElementById('s-lat').value),
+        longitude: parseFloat(document.getElementById('s-lng').value),
+        geofence_radius_m: parseInt(document.getElementById('s-rad').value) || 25,
+        snap_connected_segments: document.getElementById('snap-segments').checked
+      };
+      const res = await fetch(`/api/stops/${activeStop.stop_id}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+      });
+      if (res.ok) {
+        const out = await res.json();
+        toast(`Stop #${out.stop_id} saved (${out.snapped_segments} segment(s) snapped)!`);
+        await loadData();
+      } else toast('Error saving stop', '#f38ba8');
+    }
+
+    function renderView() {
+      if (mode === 'stops') {
+        routeLayer.clearLayers();
+        DB.segments.forEach(s => L.polyline(s.waypoints, { color: '#89b4fa', weight: 3, opacity: 0.35 }).addTo(routeLayer));
+        renderStopsList();
+      } else if (mode === 'buses') {
+        routeLayer.clearLayers();
+        DB.segments.forEach(s => L.polyline(s.waypoints, { color: '#89b4fa', weight: 3, opacity: 0.4 }).addTo(routeLayer));
+        renderBusesList();
+      } else {
+        renderRoute();
+      }
+    }
+
+    function renderStopsList() {
+      document.getElementById('list').innerHTML = DB.stops.map(s => {
+        const cls = activeStop && activeStop.stop_id === s.stop_id ? 'active-stop' : '';
+        return `<div class="item ${cls}" onclick="openStopForm(stopMap[${s.stop_id}], true)">
+          <div><b>#${s.stop_id}</b> ${s.stop_name}</div>
+          <div class="meta">${s.latitude.toFixed(6)}, ${s.longitude.toFixed(6)} &bull; ${s.geofence_radius_m || 25} m zone</div>
+        </div>`;
+      }).join('');
+    }
+
+    function renderRoute() {
+      routeLayer.clearLayers(); editLayer.clearLayers();
+      const segs = DB.segments.filter(s => s.route_id === currentRouteId);
+      document.getElementById('list').innerHTML = segs.map(s => {
+        const a = stopMap[s.from_stop_id]?.stop_name || s.from_stop_id;
+        const b = stopMap[s.to_stop_id]?.stop_name || s.to_stop_id;
+        const cls = activeSeg && activeSeg.segment_id === s.segment_id ? 'active' : '';
+        return `<div class="item ${cls}" onclick="selectSegment(${s.segment_id})">
+          <div><b>#${s.segment_id}</b> ${a} &rarr; ${b}</div>
+          <div class="meta">${s.distance_m} m &bull; ${s.waypoints.length} pts</div>
+        </div>`;
+      }).join('');
+      segs.forEach(s => {
+        if (activeSeg && s.segment_id === activeSeg.segment_id) return;
+        const line = L.polyline(s.waypoints, { color: '#89b4fa', weight: 4, opacity: 0.7 }).addTo(routeLayer);
+        line.on('click', () => selectSegment(s.segment_id));
+      });
+      if (activeSeg) renderEditLayer();
+    }
+
+    function selectSegment(segId) {
+      activeStop = null; geofenceLayer.clearLayers();
+      activeSeg = DB.segments.find(s => s.segment_id === segId);
+      editPoints = activeSeg.waypoints.map(p => [...p]);
+      const sharedCount = DB.segments.filter(s => s.from_stop_id === activeSeg.from_stop_id && s.to_stop_id === activeSeg.to_stop_id).length;
+      document.getElementById('shared-label').textContent = `Apply to all ${sharedCount} route(s) sharing these 2 stops`;
+      syncPanels(); renderRoute();
+      map.fitBounds(L.latLngBounds(editPoints), { padding: [50, 50] });
+    }
+
+    function renderEditLayer() {
+      editLayer.clearLayers();
+      L.polyline(editPoints, { color: '#f38ba8', weight: 5 }).addTo(editLayer);
+      editPoints.forEach((pt, idx) => {
+        const icon = L.divIcon({ className: 'wp-dot', iconSize: [12, 12] });
+        const m = L.marker(pt, { draggable: true, icon }).addTo(editLayer);
+        m.on('drag', e => {
+          const p = e.target.getLatLng();
+          editPoints[idx] = [p.lat, p.lng];
+          editLayer.eachLayer(l => { if (l instanceof L.Polyline) l.setLatLngs(editPoints); });
+        });
+        m.on('contextmenu', () => {
+          if (editPoints.length <= 2) return toast('Need at least 2 points', '#fab387');
+          editPoints.splice(idx, 1);
+          renderEditLayer();
+        });
+      });
+    }
+
+    map.on('click', e => {
+      if (!activeSeg) return;
+      const np = [e.latlng.lat, e.latlng.lng];
+      let bestIdx = editPoints.length - 1, bestDist = Infinity;
+      for (let i = 0; i < editPoints.length - 1; i++) {
+        const d = ptSegDist(np, editPoints[i], editPoints[i + 1]);
+        if (d < bestDist) { bestDist = d; bestIdx = i + 1; }
+      }
+      editPoints.splice(bestIdx, 0, np);
+      renderEditLayer();
+    });
+
+    function ptSegDist(p, a, b) {
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      if (dx === 0 && dy === 0) return Math.hypot(p[0] - a[0], p[1] - a[1]);
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)));
+      return Math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy));
+    }
+
+    function resetToStraight() {
+      if (!activeSeg) return;
+      const a = stopMap[activeSeg.from_stop_id], b = stopMap[activeSeg.to_stop_id];
+      editPoints = [[a.latitude, a.longitude], [b.latitude, b.longitude]];
+      renderEditLayer();
+    }
+
+    async function saveSegment() {
+      if (!activeSeg) return;
+      const res = await fetch(`/api/segments/${activeSeg.segment_id}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ waypoints: editPoints, apply_to_shared: document.getElementById('apply-shared').checked })
+      });
+      if (res.ok) {
+        const out = await res.json();
+        toast(`Saved ${out.updated_count} segment(s) (${out.distance_m} m) & Redis cleared!`);
+        const keepId = activeSeg.segment_id;
+        await loadData();
+        selectSegment(keepId);
+      } else toast('Error saving segment', '#f38ba8');
+    }
+
+    // --- Virtual Bus Manager ---
+    async function initVirtualBuses() {
+      const res = await fetch('/api/sim/init-per-route', { method: 'POST' });
+      if (res.ok) {
+        const out = await res.json();
+        toast(`Ready: ${out.total_virtual_buses} virtual buses (${out.created} newly added to DB)!`);
+        await pollSim();
+        renderTabs();
+      }
+    }
+
+    async function simAction(ep) {
+      await fetch(`/api/sim/${ep}`, { method: 'POST' });
+      await pollSim();
+    }
+
+    async function updateBus(dev, patch) {
+      await fetch(`/api/sim/buses/${dev}`, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch)
+      });
+      await pollSim();
+    }
+
+    function renderBusesList() {
+      const el = document.getElementById('list');
+      if (!SIM.buses.length) {
+        el.innerHTML = `<div class="meta" style="padding:12px;">No virtual buses yet. Click <b>+ Create 1 Bus / Route</b> below to register one virtual bus for each route (A–E) in PostgreSQL.</div>`;
+        return;
+      }
+      el.innerHTML = SIM.buses.map(b => `
+        <div class="bus-card">
+          <div class="bus-head">
+            <div><b>${b.plate_number}</b> <span class="meta">(${b.device_id})</span></div>
+            <span class="badge ${b.running ? 'run' : 'stop'}">${b.running ? (b.dwell_remaining_s > 0 ? 'AT STOP' : 'MOVING') : 'PAUSED'}</span>
+          </div>
+          <div class="meta">Route ${b.route_code} &bull; ${b.progress_pct}% of loop &bull; Live: ${b.last_speed} km/h</div>
+          <div style="margin-top:8px;">
+            <label class="meta">Target Speed: <b id="sp-${b.device_id}">${b.speed_kmh}</b> km/h</label>
+            <input type="range" min="0" max="50" step="1" value="${b.speed_kmh}" style="width:100%;"
+              oninput="document.getElementById('sp-${b.device_id}').textContent=this.value"
+              onchange="updateBus('${b.device_id}', {speed_kmh: parseFloat(this.value)})" />
+          </div>
+          <label class="toggle-row" style="margin-top:4px;">
+            <input type="checkbox" ${b.dwell_enabled ? 'checked' : ''}
+              onchange="updateBus('${b.device_id}', {dwell_enabled: this.checked})" />
+            <span>Pause 15s at bus stops (dwell)</span>
+          </label>
+          <div class="btn-row">
+            <button class="action ${b.running ? 'danger' : 'save'}"
+              onclick="updateBus('${b.device_id}', {running: ${!b.running}})">${b.running ? 'Pause' : 'Start'}</button>
+            <button class="action sec" onclick="updateBus('${b.device_id}', {reset: true})">Reset</button>
+            <button class="action sec" onclick="map.setView([${b.lat}, ${b.lng}], 17)">Locate</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function renderVBusMarkers() {
+      const seen = new Set();
+      SIM.buses.forEach(b => {
+        seen.add(b.device_id);
+        const cls = `vbus-pin ${b.running ? '' : 'paused'}`;
+        const label = `🚌 ${b.route_code} (${b.last_speed} km/h)`;
+        if (vbusMarkers[b.device_id]) {
+          vbusMarkers[b.device_id].setLatLng([b.lat, b.lng]);
+          vbusMarkers[b.device_id].setIcon(L.divIcon({ className: '', html: `<div class="${cls}">${label}</div>`, iconSize: null }));
+        } else {
+          vbusMarkers[b.device_id] = L.marker([b.lat, b.lng], {
+            interactive: false,
+            icon: L.divIcon({ className: '', html: `<div class="${cls}">${label}</div>`, iconSize: null })
+          }).addTo(vbusLayer);
+        }
+      });
+      Object.keys(vbusMarkers).forEach(k => {
+        if (!seen.has(k)) { vbusLayer.removeLayer(vbusMarkers[k]); delete vbusMarkers[k]; }
+      });
+    }
+
+    async function pollSim() {
+      try {
+        const res = await fetch('/api/sim/buses');
+        SIM = await res.json();
+        document.getElementById('mqtt-status').innerHTML = SIM.mqtt_connected
+          ? 'MQTT Broker: <b style="color:#a6e3a1;">Connected</b> (publishing every 3 s)'
+          : 'MQTT Broker: <b style="color:#f38ba8;">Disconnected</b> (check docker-compose MQTT env)';
+        renderVBusMarkers();
+        if (mode === 'buses') renderBusesList();
+        renderTabs();
+      } catch (e) {}
+    }
+
+    loadData();
+    setInterval(pollSim, 2000);
+  </script>
+</body>
+</html>

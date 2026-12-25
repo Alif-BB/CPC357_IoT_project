@@ -1,0 +1,6 @@
+route_id,route_code,route_name,is_active,color_hex,is_loop
+1,A,Aman Damai,true,5B21B6,true
+2,B,Padang Kawad (Full Route),true,0284C7,true
+3,C,Padang Kawad (via Permatang Pelajar),true,059669,true
+4,D,RST (M07 - Jejantas - M01),true,D97706,true
+5,E,RST - Kampus (Trial),true,E11D48,true
