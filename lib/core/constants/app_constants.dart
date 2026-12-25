@@ -104,14 +104,14 @@ abstract final class AppConfig {
   /// Run with `--dart-define=USE_STUBS=false` to switch to `ApiRepository`.
   static const bool useStubs = bool.fromEnvironment(
     'USE_STUBS',
-    defaultValue: true,
+    defaultValue: false,
   );
 
   /// Base URL of the FastAPI backend when `USE_STUBS=false`.
   /// Defaults to Android emulator host loopback (`10.0.2.2:8000`).
   static const String apiBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://10.0.2.2:8000',
+    defaultValue: 'http://10.207.154.243:8000',
   );
 
   /// MapLibre style JSON URL used by `flutter_map_vector_tiles`.

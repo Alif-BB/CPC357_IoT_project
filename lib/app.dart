@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/theme/app_theme.dart';
 import 'features/live_map/presentation/live_map_screen.dart';
-import 'features/route_search/presentation/route_search_screen.dart';
+import 'features/analytics/presentation/analytics_screen.dart';
 
 /// Root Material 3 application widget for the USM Bus Tracker.
 class UsmBusTrackerApp extends StatelessWidget {
@@ -32,7 +32,7 @@ class _MainShellScreenState extends State<MainShellScreen> {
 
   static const List<Widget> _tabs = [
     LiveMapScreen(),
-    RouteSearchScreen(),
+    AnalyticsScreen(),
   ];
 
   @override
@@ -54,9 +54,9 @@ class _MainShellScreenState extends State<MainShellScreen> {
             label: 'Live Map',
           ),
           NavigationDestination(
-            icon: Icon(Icons.alt_route_outlined),
-            selectedIcon: Icon(Icons.alt_route_rounded),
-            label: 'Search Location',
+            icon: Icon(Icons.analytics_outlined),
+            selectedIcon: Icon(Icons.analytics_rounded),
+            label: 'Analytics',
           ),
         ],
       ),
